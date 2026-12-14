@@ -1,0 +1,17 @@
+# env & secrets
+.venv/
+.env
+
+# data & results (large or regenerable)
+data/
+results/
+logs/
+
+# python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# editors
+.vscode/
+.idea/
