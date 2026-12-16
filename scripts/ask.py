@@ -8,6 +8,11 @@
   uv run python scripts/ask.py --qid 0 --agent a0 --trace   # D4：A0 固定工作流，看每个节点写了哪些字段
   uv run python scripts/ask.py --qid 0 --agent a0 --model fast --flags col_desc=0
   uv run python scripts/ask.py --qid 197 --agent r0p --model fast --trace   # R0+：R0 流程 + 输出约束
+
+D10：对上传的 CSV / Excel 提问（只支持 A0）。先入库到 sessions/<uuid>/，再走和 BIRD 完全相同的 A0 流程：
+  uv run python scripts/ask.py --file D:/demo/sales.xlsx --agent a0 --model fast "各城市的总销售额是多少？"
+  uv run python scripts/ask.py --file sales.xlsx --agent a0 --model fast --show-schema "..."   # 看模型拿到的表结构
+  uv run python scripts/ask.py --session <uuid> --agent a0 --model fast "..."   # 复用上次入库的结果，不重新入库
 """
 
 from __future__ import annotations
@@ -15,8 +20,9 @@ from __future__ import annotations
 import argparse
 import time
 from collections import Counter
+from pathlib import Path
 
-from tablechat import db
+from tablechat import config, db
 from tablechat.bird import get_question, load_questions
 from tablechat.config import Flags
 from tablechat.graph import workflow
@@ -79,7 +85,14 @@ def main() -> None:
     ap.add_argument("--agent", default="r0", choices=["r0", "r0p", "a0"])
     ap.add_argument("--model", default="main", choices=["main", "fast"])
     ap.add_argument("--flags", default="", help="A0 功能开关，如 col_desc=0,samples=0")
+    ap.add_argument("--file", help="D10：上传的 .csv / .xlsx，入库后提问（只支持 --agent a0）")
+    ap.add_argument("--session", help="D10：复用 sessions/ 下已入库的会话（--file 打印的 uuid）")
+    ap.add_argument("--show-schema", action="store_true", help="打印模型拿到的完整表结构")
     a = ap.parse_args()
+
+    if a.file or a.session:
+        run_upload(a, ap)
+        return
 
     if a.list_dbs:
         for name, n in Counter(q.db_id for q in load_questions()).most_common():
@@ -115,6 +128,43 @@ def main() -> None:
         print(f"\n标准 SQL：\n{gold.sql}\n标准结果前 5 行：{ref.rows[:5]}")
         print(f"预测结果前 5 行：{pred.rows[:5] if pred.ok else pred.error}")
         print("判定（结果集合是否一致）：", "✅ 一致" if same else "❌ 不一致")
+
+
+def run_upload(a, ap) -> None:
+    """D10：上传文件入库 → A0。和 BIRD 路径的唯一区别是 db_path 指向会话库、evidence 为空。"""
+    from tablechat.ingest import IngestError, ingest_file
+
+    if a.file and a.session:
+        ap.error("--file 和 --session 只能二选一")
+    if a.db or a.qid is not None:
+        ap.error("--file / --session 不能和 --db / --qid 一起用")
+    if a.agent != "a0":
+        ap.error("上传表格目前只支持 --agent a0")
+
+    if a.file:
+        try:
+            res = ingest_file(Path(a.file))
+        except IngestError as e:
+            raise SystemExit(f"入库失败：{e}") from None
+        path = res.db_path
+        print(f"已入库：{a.file}\n会话：{res.session_dir.name}（之后可用 --session 复用）\n{res.summary()}\n")
+    else:
+        path = config.SESSIONS_DIR / a.session / "data.sqlite"
+        if not path.exists():
+            raise SystemExit(f"找不到会话库：{path}")
+        print(f"复用会话：{a.session}  表：{', '.join(db.list_tables(path))}\n")
+
+    flags = Flags.parse(a.flags)
+    if a.show_schema:
+        text = db.describe_schema(path, sample_rows=flags.samples, with_descriptions=flags.col_desc)
+        print(f"━━ 模型拿到的表结构（{len(text):,} 字符）━━\n{text}\n")
+    if not a.question:
+        return  # 只入库 / 只看表结构
+
+    print(f"问题：{a.question}\nagent=a0 model={a.model}\n")
+    start = time.time()
+    last_sql, final = run_a0_stream(a.question, "", path, a.model, flags, a.trace)
+    print(f"\n最终 SQL：\n{last_sql}\n\n执行结果：\n{final}\n\n耗时 {time.time() - start:.1f}s")
 
 
 if __name__ == "__main__":
