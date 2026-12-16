@@ -90,6 +90,8 @@ def run_a0(question: str, evidence: str, db_path: Path | str, llm_kind: str = "m
         res.answer = format_result(r) if r is not None else None
         res.extra = {"attempts": st.get("attempts", 0), "sql_error": st.get("error"),
                      "blocked_rule": st.get("blocked_rule"),
+                     "stop_reason": st.get("stop_reason"),  # D6：循环为什么停
+                     "history": st.get("history") or [],    # D6：每次失败的 sql + 报错
                      "raw_output": None if st.get("sql") else (st.get("raw_output") or "")[:500]}
     except Exception as e:  # noqa: BLE001
         res.error = f"{type(e).__name__}: {str(e)[:200]}"

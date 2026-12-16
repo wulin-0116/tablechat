@@ -123,6 +123,20 @@ def list_tables(db_path: Path | str) -> list[str]:
         con.close()
 
 
+def column_names(db_path: Path | str) -> list[str]:
+    """库里所有列名（去重，保持出现顺序）。D6 的故障注入用它，不依赖 DDL 的排版格式。"""
+    con = connect_ro(db_path)
+    try:
+        out: dict[str, None] = {}
+        for t in list_tables(db_path):
+            cur = con.execute(f"SELECT * FROM {_quote(t)} LIMIT 0")
+            for d in cur.description or []:
+                out.setdefault(d[0], None)
+        return list(out)
+    finally:
+        con.close()
+
+
 def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 

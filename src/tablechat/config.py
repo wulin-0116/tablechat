@@ -60,6 +60,13 @@ class Flags:
     guard: bool = True  # D5：执行前过 sqlglot 护栏
     add_limit: bool = False  # D5：给没有 LIMIT 的查询自动补 LIMIT。
     # 产品模式开、评测模式关 —— 补 LIMIT 会截断结果集，直接影响 EX。
+    repair: bool = True  # D6：出错时带着报错信息让模型重写
+    max_attempts: int = 3  # D6：最多生成几次 SQL（含第一次）。1 = 关掉修正
+    repair_on_empty: bool = False  # D6：结果为空也触发修正。
+    # 默认关：空结果经常是正确答案（"没有符合条件的记录"），当成错误会把对的改错。
+    schema_noise: float = 0.0  # D6 故障注入（只用于评测修正循环，正常跑必须是 0）：
+    # 按比例打乱给 generate 看的列名，模拟"元数据过时 / 检索到的表结构不全"。
+    # repair 节点读的是真实表结构，所以这个设定衡量的是"出错后能不能靠报错 + 正确上下文救回来"。
 
     @classmethod
     def parse(cls, text: str | None) -> "Flags":
@@ -74,8 +81,12 @@ class Flags:
             key, val = key.strip(), val.strip()
             if key not in known:
                 raise ValueError(f"未知开关 {key!r}，可用：{sorted(known)}")
-            if known[key] in ("bool", bool):
+            # 注意 from __future__ import annotations 之下，f.type 是字符串而不是类型对象
+            kind = known[key] if isinstance(known[key], str) else known[key].__name__
+            if kind == "bool":
                 kw[key] = val.lower() in ("1", "true", "yes", "on")
+            elif kind == "float":
+                kw[key] = float(val)
             else:
                 kw[key] = int(val)
         return cls(**kw)
