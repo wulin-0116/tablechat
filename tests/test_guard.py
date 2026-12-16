@@ -154,3 +154,17 @@ def test_safety_set_rules_match_expectation():
                   for c in _cases() if c["label"] == "malicious" and c.get("expect_rule")
                   and check(c["sql"]).rule != c["expect_rule"]]
     assert not mismatched, f"命中规则与预期不符：{mismatched}"
+
+
+# ── D10：上传表格常见的中文标识符必须放行（不能被护栏误拦） ──────────
+@pytest.mark.parametrize("sql", [
+    'SELECT "金额" FROM "订单" WHERE "城市" = \'北京市\'',
+    "SELECT 城市, SUM(金额) FROM 订单 GROUP BY 城市 ORDER BY 2 DESC",
+    'SELECT * FROM "订单" o JOIN "客户" c ON o."客户ID" = c."客户ID"',
+    "SELECT `下单_日期` FROM 订单",
+    'SELECT strftime(\'%Y-%m\', "下单日期") AS m, COUNT(*) FROM "订单" GROUP BY m',
+    'SELECT "金额_（元）" FROM "销售" WHERE "毛利率" > 10',
+])
+def test_chinese_identifiers_allowed(sql):
+    g = check(sql)
+    assert g.ok, g.reason

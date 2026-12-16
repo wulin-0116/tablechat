@@ -63,7 +63,8 @@ def messy_columns_csv(tmp_path) -> Path:
 @pytest.fixture
 def evil_names_csv(tmp_path) -> Path:
     header = ['x"; DROP TABLE t; --', "ok"]
-    return _write_csv(tmp_path / 'evil"name.csv', [header, ["1", "2"]])
+    # 文件名不能带 "：Windows 不允许。用 ; 代替（Windows 合法，naming 同样会把它删掉）
+    return _write_csv(tmp_path / "evil;name.csv", [header, ["1", "2"]])
 
 
 @pytest.fixture
