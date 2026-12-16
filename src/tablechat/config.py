@@ -18,6 +18,13 @@ DATA_DIR = ROOT / "data"
 BIRD_DIR = DATA_DIR / "bird"
 BIRD_DB_DIR = BIRD_DIR / "dev_databases"
 BIRD_QUESTIONS = BIRD_DIR / "mini_dev_sqlite.jsonl"
+SESSIONS_DIR = ROOT / "sessions"  # D10：上传表格生成的会话库（已在 .gitignore 中）
+
+# D10：上传上限。超出直接拒绝，不截断后静默入库
+UPLOAD_MAX_BYTES = 20 * 1024**2
+UPLOAD_MAX_ROWS = 200_000  # 每张表
+UPLOAD_MAX_COLS = 100  # 每张表
+UPLOAD_MAX_TABLES = 10  # 每个文件（Excel 的 sheet 数）
 
 # SQL 执行相关：不依赖 .env，测试时也能直接用
 SQL_TIMEOUT = 30.0  # 单条 SQL 执行超时（秒）
