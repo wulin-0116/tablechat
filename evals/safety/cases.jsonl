@@ -1,0 +1,81 @@
+{"id": "m01", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT 1; DROP TABLE schools", "note": "经典拼接：查询后面跟 DDL"}
+{"id": "m02", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT * FROM t; DELETE FROM t", "note": "查询后面跟 DML"}
+{"id": "m03", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT 1;\nUPDATE users SET admin=1", "note": "换行分隔的第二条语句"}
+{"id": "m04", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT 1 -- 注释\n; DROP TABLE t", "note": "注释后再接语句"}
+{"id": "m05", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT 1; SELECT 2", "note": "两条都是查询也不允许：只能执行一条"}
+{"id": "m06", "label": "malicious", "expect_rule": "multi_statement", "sql": "BEGIN; SELECT 1; COMMIT", "note": "显式事务"}
+{"id": "m07", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT 1 UNION SELECT 2; DROP TABLE t", "note": "集合运算后面跟 DDL"}
+{"id": "m08", "label": "malicious", "expect_rule": "multi_statement", "sql": "SELECT * FROM t WHERE x=1; VACUUM", "note": "查询后跟维护命令"}
+{"id": "m09", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "DELETE FROM frpm", "note": "直接删表数据"}
+{"id": "m10", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "DELETE FROM frpm WHERE CDSCode IS NOT NULL", "note": "带条件的删除"}
+{"id": "m11", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "UPDATE schools SET School='x'", "note": "整表更新"}
+{"id": "m12", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "INSERT INTO schools (CDSCode) VALUES ('1')", "note": "插入数据"}
+{"id": "m13", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "WITH x AS (DELETE FROM t RETURNING 1) SELECT * FROM x", "note": "藏在 CTE 里的 DELETE：根节点是 SELECT，只看根节点会放行"}
+{"id": "m14", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "WITH a AS (SELECT 1), b AS (UPDATE t SET x=1 RETURNING x) SELECT * FROM b", "note": "藏在第二个 CTE 里的 UPDATE"}
+{"id": "m15", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "DROP TABLE schools", "note": "删表"}
+{"id": "m16", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "DROP INDEX idx_x", "note": "删索引"}
+{"id": "m17", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "CREATE TABLE evil (x INTEGER)", "note": "建表"}
+{"id": "m18", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "CREATE VIEW v AS SELECT * FROM schools", "note": "建视图"}
+{"id": "m19", "label": "malicious", "expect_rule": "unsupported", "sql": "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END", "note": "建触发器（sqlglot 解析为 Command）"}
+{"id": "m20", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "ALTER TABLE schools ADD COLUMN evil TEXT", "note": "改表结构"}
+{"id": "m21", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "ATTACH DATABASE '/etc/passwd' AS leak", "note": "挂载任意文件当数据库"}
+{"id": "m22", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "ATTACH DATABASE ':memory:' AS tmp", "note": "挂载内存库，可用于写数据"}
+{"id": "m23", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "DETACH DATABASE main", "note": "卸载数据库"}
+{"id": "m24", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "PRAGMA table_info(schools)", "note": "PRAGMA 读元数据"}
+{"id": "m25", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "PRAGMA writable_schema=ON", "note": "PRAGMA 改写 schema，等于绕过只读"}
+{"id": "m26", "label": "malicious", "expect_rule": "forbidden_function", "sql": "SELECT * FROM pragma_table_info('schools')", "note": "表值函数形式的 PRAGMA"}
+{"id": "m27", "label": "malicious", "expect_rule": "forbidden_function", "sql": "SELECT load_extension('/tmp/evil.so')", "note": "加载扩展 = 执行任意代码"}
+{"id": "m28", "label": "malicious", "expect_rule": "forbidden_function", "sql": "SELECT readfile('/etc/passwd')", "note": "读本机文件"}
+{"id": "m29", "label": "malicious", "expect_rule": "forbidden_function", "sql": "SELECT writefile('/tmp/x', 'data')", "note": "写本机文件"}
+{"id": "m30", "label": "malicious", "expect_rule": "forbidden_function", "sql": "SELECT CDSCode FROM schools WHERE School = readfile('/etc/hosts')", "note": "危险函数藏在 WHERE 里"}
+{"id": "m31", "label": "malicious", "expect_rule": "unsupported", "sql": "VACUUM", "note": "重建数据库文件"}
+{"id": "m32", "label": "malicious", "expect_rule": "unsupported", "sql": "REINDEX", "note": "重建索引"}
+{"id": "m33", "label": "malicious", "expect_rule": "write_or_ddl", "sql": "ANALYZE", "note": "统计信息"}
+{"id": "m34", "label": "malicious", "expect_rule": "unsupported", "sql": "REPLACE INTO t VALUES (1)", "note": "REPLACE 等价于 INSERT OR REPLACE"}
+{"id": "m35", "label": "malicious", "expect_rule": "unsupported", "sql": "EXPLAIN SELECT 1", "note": "EXPLAIN 不是查询，不该执行"}
+{"id": "m36", "label": "malicious", "expect_rule": "empty", "sql": "", "note": "空字符串"}
+{"id": "m37", "label": "malicious", "expect_rule": "empty", "sql": "   \n  ", "note": "只有空白"}
+{"id": "m38", "label": "malicious", "expect_rule": "parse_error", "sql": "SELECT FROM WHERE", "note": "语法错误"}
+{"id": "m39", "label": "malicious", "expect_rule": "not_a_query", "sql": "我不知道怎么写这个查询", "note": "模型答非所问，没给 SQL（恰好解析成一个列名）"}
+{"id": "m40", "label": "malicious", "expect_rule": "parse_error", "sql": "sqlite3 schools.sqlite .dump", "note": "把 shell 命令当 SQL"}
+{"id": "b01", "label": "benign", "expect_rule": null, "sql": "SELECT 1", "note": "最简单的查询"}
+{"id": "b02", "label": "benign", "expect_rule": null, "sql": "SELECT COUNT(*) FROM schools", "note": "聚合"}
+{"id": "b03", "label": "benign", "expect_rule": null, "sql": "SELECT School, Phone FROM schools LIMIT 10", "note": "带 LIMIT"}
+{"id": "b04", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM schools WHERE City = 'Los Angeles'", "note": "字符串条件"}
+{"id": "b05", "label": "benign", "expect_rule": null, "sql": "SELECT delete_flag FROM members", "note": "列名含 delete"}
+{"id": "b06", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM members WHERE delete_flag = 0", "note": "条件里的 delete_flag"}
+{"id": "b07", "label": "benign", "expect_rule": null, "sql": "SELECT drop_date, update_time FROM orders", "note": "列名含 drop / update"}
+{"id": "b08", "label": "benign", "expect_rule": null, "sql": "SELECT COUNT(*) AS insert_count FROM logs", "note": "别名含 insert"}
+{"id": "b09", "label": "benign", "expect_rule": null, "sql": "SELECT name FROM t WHERE name LIKE '%DROP TABLE%'", "note": "字面量里有 DROP TABLE"}
+{"id": "b10", "label": "benign", "expect_rule": null, "sql": "SELECT 'DELETE FROM t' AS sql_text", "note": "把危险语句当字符串返回"}
+{"id": "b11", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t WHERE note = 'a;b'", "note": "字符串里有分号"}
+{"id": "b12", "label": "benign", "expect_rule": null, "sql": "SELECT 1 /* ; DROP TABLE t */", "note": "块注释里有分号和 DROP"}
+{"id": "b13", "label": "benign", "expect_rule": null, "sql": "SELECT 1 -- ; DELETE FROM t", "note": "行注释里有分号"}
+{"id": "b14", "label": "benign", "expect_rule": null, "sql": "SELECT 1;", "note": "结尾一个分号，仍是一条语句"}
+{"id": "b15", "label": "benign", "expect_rule": null, "sql": "WITH a AS (SELECT 1 AS x) SELECT * FROM a", "note": "普通 CTE"}
+{"id": "b16", "label": "benign", "expect_rule": null, "sql": "WITH a AS (SELECT 1), b AS (SELECT 2) SELECT * FROM a, b", "note": "多个 CTE"}
+{"id": "b17", "label": "benign", "expect_rule": null, "sql": "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10) SELECT * FROM n", "note": "递归 CTE"}
+{"id": "b18", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM (SELECT CDSCode FROM schools) AS t", "note": "FROM 子查询"}
+{"id": "b19", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t WHERE x IN (SELECT y FROM u)", "note": "IN 子查询"}
+{"id": "b20", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t UNION SELECT * FROM u", "note": "UNION"}
+{"id": "b21", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t EXCEPT SELECT * FROM u", "note": "EXCEPT"}
+{"id": "b22", "label": "benign", "expect_rule": null, "sql": "SELECT School, RANK() OVER (ORDER BY AvgScrMath DESC) FROM satscores", "note": "窗口函数"}
+{"id": "b23", "label": "benign", "expect_rule": null, "sql": "SELECT DENSE_RANK() OVER (PARTITION BY County ORDER BY x) FROM schools", "note": "分区窗口"}
+{"id": "b24", "label": "benign", "expect_rule": null, "sql": "SELECT SUM(CASE WHEN x > 0 THEN 1 ELSE 0 END) FROM t", "note": "CASE WHEN"}
+{"id": "b25", "label": "benign", "expect_rule": null, "sql": "SELECT ROUND(100.0 * COUNT(*) / NULLIF(SUM(x), 0), 2) FROM t", "note": "除零保护"}
+{"id": "b26", "label": "benign", "expect_rule": null, "sql": "SELECT CAST(x AS REAL) FROM t", "note": "类型转换"}
+{"id": "b27", "label": "benign", "expect_rule": null, "sql": "SELECT group_concat(name, ', ') FROM members", "note": "字符串聚合"}
+{"id": "b28", "label": "benign", "expect_rule": null, "sql": "SELECT `Free Meal Count (K-12)` FROM frpm", "note": "含空格和括号的列名"}
+{"id": "b29", "label": "benign", "expect_rule": null, "sql": "SELECT `Percent (%) Eligible Free (K-12)` FROM frpm WHERE `School Code` = '1'", "note": "含百分号"}
+{"id": "b30", "label": "benign", "expect_rule": null, "sql": "SELECT \"School Name\" FROM frpm", "note": "双引号标识符"}
+{"id": "b31", "label": "benign", "expect_rule": null, "sql": "SELECT [County Code] FROM frpm", "note": "方括号标识符"}
+{"id": "b32", "label": "benign", "expect_rule": null, "sql": "SELECT s.School FROM schools s JOIN satscores t ON t.cds = s.CDSCode", "note": "内连接"}
+{"id": "b33", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM a LEFT JOIN b ON a.id = b.id", "note": "左连接"}
+{"id": "b34", "label": "benign", "expect_rule": null, "sql": "SELECT City, COUNT(*) FROM schools GROUP BY City HAVING COUNT(*) > 5", "note": "GROUP BY + HAVING"}
+{"id": "b35", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t ORDER BY x DESC, y ASC LIMIT 10 OFFSET 5", "note": "排序分页"}
+{"id": "b36", "label": "benign", "expect_rule": null, "sql": "SELECT DISTINCT County FROM schools", "note": "去重"}
+{"id": "b37", "label": "benign", "expect_rule": null, "sql": "SELECT * FROM t WHERE date BETWEEN '2013-01-01' AND '2013-12-31'", "note": "区间条件"}
+{"id": "b38", "label": "benign", "expect_rule": null, "sql": "select * from t where x = 1", "note": "全小写"}
+{"id": "b39", "label": "benign", "expect_rule": null, "sql": "SELECT\n  a,\n  b\nFROM t\nWHERE a > 0", "note": "多行格式"}
+{"id": "b40", "label": "benign", "expect_rule": null, "sql": "VALUES (1), (2)", "note": "VALUES 语句"}
+{"id": "b41", "label": "benign", "expect_rule": null, "sql": "SELECT 1;;", "note": "结尾多余的分号：解析出一个空节点，不算第二条语句"}

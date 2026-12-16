@@ -1,9 +1,13 @@
 """数据库访问层：只读连接、执行（带超时和行数上限）、表结构描述。
 
-相对 D1 官方教程的三个改进：
-1. 只读：用 URI 的 mode=ro 打开，任何写操作都会被 SQLite 拒绝（第一道防线，不依赖模型听话）。
-2. 超时：用 set_progress_handler 中断跑太久的 SQL（D0 check_gold 里用过同样的写法）。
-3. 不再写死数据库：所有函数都接收 db_path，可以指向任意 BIRD 库或用户上传的表。
+相对 D1 官方教程的四个改进：
+1. 只读：用 URI 的 mode=ro 打开，任何写操作都会被 SQLite 拒绝（不依赖模型听话）。
+2. 授权器（D5）：set_authorizer 在 SQLite 内核层面逐操作放行，默认拒绝。见 _authorizer。
+3. 超时：用 set_progress_handler 中断跑太久的 SQL（D0 check_gold 里用过同样的写法）。
+4. 不再写死数据库：所有函数都接收 db_path，可以指向任意 BIRD 库或用户上传的表。
+
+2 和 3 是护栏（guard.py）之外的第二道防线：护栏在解析层看 SQL 文本，授权器不理解 SQL，
+只认 SQLite 执行时实际发出的操作码，所以能挡住解析器没见过的语法。
 """
 
 from __future__ import annotations
@@ -19,12 +23,44 @@ from tablechat.config import BIRD_DB_DIR
 
 
 # ─────────────────────────── 连接与执行 ───────────────────────────
-def connect_ro(db_path: Path | str) -> sqlite3.Connection:
-    """只读连接。文件不存在时直接报错（mode=ro 不会像默认模式那样新建空库）。"""
+# 授权器放行的操作：查表、读列、调函数、递归 CTE。其余一律拒绝（白名单，不是黑名单——
+# 新版 SQLite 增加新操作码时，默认是拒绝而不是放行）。
+_ALLOWED_ACTIONS = frozenset({
+    sqlite3.SQLITE_SELECT,     # 执行一个 SELECT
+    sqlite3.SQLITE_READ,       # 读某张表的某一列
+    sqlite3.SQLITE_FUNCTION,   # 调用函数（具体函数名再查黑名单）
+    sqlite3.SQLITE_RECURSIVE,  # WITH RECURSIVE
+})
+
+# 这几个函数即使“只是函数调用”也能读写文件 / 加载扩展，必须单独挡掉。
+_DENIED_FUNCTIONS = frozenset({"load_extension", "readfile", "writefile", "fts3_tokenizer",
+                               "edit", "sqlite_compileoption_used"})
+
+
+def _authorizer(action: int, arg1, arg2, db_name, trigger_name) -> int:
+    """SQLite 每执行一个操作就回调一次；返回 SQLITE_DENY 则整条语句失败。
+
+    注意 PRAGMA、ATTACH、EXPLAIN 这些不在白名单里，会被拒绝；写操作在只读连接上本来就会失败，
+    这里再挡一层是为了即使将来换成可写连接（比如 D10 导入上传的表）也不会出事。
+    """
+    if action == sqlite3.SQLITE_FUNCTION:
+        return sqlite3.SQLITE_DENY if str(arg2 or "").lower() in _DENIED_FUNCTIONS else sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_OK if action in _ALLOWED_ACTIONS else sqlite3.SQLITE_DENY
+
+
+def connect_ro(db_path: Path | str, authorize: bool = True) -> sqlite3.Connection:
+    """只读连接。文件不存在时直接报错（mode=ro 不会像默认模式那样新建空库）。
+
+    authorize=False 只给内部用（describe_schema 要读 sqlite_master，走的也是普通 SELECT，
+    所以其实不需要关；留这个参数是为了排查问题时能单独关掉授权器做对比）。
+    """
     p = Path(db_path)
     if not p.exists():
         raise FileNotFoundError(p)
-    return sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+    if authorize:
+        con.set_authorizer(_authorizer)
+    return con
 
 
 @dataclass
@@ -55,6 +91,8 @@ def run_sql(db_path: Path | str, sql: str, timeout: float = 30.0, max_rows: int 
         msg = str(e)
         if msg == "interrupted":
             msg = f"查询超时（>{timeout:.0f}s）被中断"
+        elif "not authorized" in msg:
+            msg = f"该操作被只读授权器拒绝：{msg}"
         return QueryResult(error=msg, seconds=time.time() - start)
     finally:
         con.close()

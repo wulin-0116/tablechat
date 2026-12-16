@@ -89,6 +89,7 @@ def run_a0(question: str, evidence: str, db_path: Path | str, llm_kind: str = "m
         # A0 没有回答层（D13 才做），先把执行结果原样作为回答
         res.answer = format_result(r) if r is not None else None
         res.extra = {"attempts": st.get("attempts", 0), "sql_error": st.get("error"),
+                     "blocked_rule": st.get("blocked_rule"),
                      "raw_output": None if st.get("sql") else (st.get("raw_output") or "")[:500]}
     except Exception as e:  # noqa: BLE001
         res.error = f"{type(e).__name__}: {str(e)[:200]}"

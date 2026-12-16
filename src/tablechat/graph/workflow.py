@@ -9,6 +9,8 @@
   State 是“这道题的数据”，config 是“这次运行的设置”。
 
 后续每天在这张图上加节点：D5 guard、D6 repair、D7 linking、D8 values、D9 glossary……
+
+D5 已加入 guard 节点：generate → guard → execute，护栏不通过就不执行，直接结束。
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import TypedDict
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 
-from tablechat import db
+from tablechat import db, guard
 from tablechat.config import MAX_ROWS, SQL_TIMEOUT, Flags
 from tablechat.llm import get_llm
 
@@ -32,7 +34,8 @@ class A0State(TypedDict, total=False):
     raw_output: str  # 模型原始输出（调试用：SQL 抽取失败时看这里）
     sql: str | None  # 抽取出的 SQL（generate 写入）
     result: db.QueryResult | None  # 执行结果（execute 写入）
-    error: str | None  # 没抽到 SQL / SQL 执行出错时的信息。D6 的修正节点就读这个字段
+    error: str | None  # 没抽到 SQL / 护栏拒绝 / SQL 执行出错时的信息。D6 的修正节点就读这个字段
+    blocked_rule: str | None  # D5：被护栏拦下时命中的规则名，便于统计与排查
     attempts: int  # 已经生成过几次 SQL。A0 恒为 1；D6 修正循环用它限制次数
 
 
@@ -102,8 +105,25 @@ def generate(state: A0State, config: RunnableConfig) -> dict:
             "error": None if sql else "模型输出里没有找到 SQL"}
 
 
-def after_generate(state: A0State) -> str:
-    return "execute" if state.get("sql") else END
+def after_generate(state: A0State, config: RunnableConfig) -> str:
+    if not state.get("sql"):
+        return END
+    return "guard" if _flags(config).guard else "execute"
+
+
+# ─────────────────────────── 节点 2.5：护栏（不调用模型） ───────────────────────────
+def guard_node(state: A0State, config: RunnableConfig) -> dict:
+    """执行前的最后一道解析层检查。详见 guard.py 的模块说明。"""
+    f = _flags(config)
+    g = guard.check(state["sql"], add_limit=f.add_limit)
+    if not g.ok:
+        return {"error": f"护栏拒绝执行：{g.reason}", "blocked_rule": g.rule}
+    # 产品模式下护栏可能补了 LIMIT，把改写后的 SQL 写回 State，执行的就是这一条
+    return {"sql": g.sql, "error": None, "blocked_rule": None}
+
+
+def after_guard(state: A0State) -> str:
+    return END if state.get("blocked_rule") else "execute"
 
 
 # ─────────────────────────── 节点 3：执行（不调用模型） ───────────────────────────
@@ -117,10 +137,12 @@ def build_workflow_graph():
     b = StateGraph(A0State)
     b.add_node(load_schema)
     b.add_node(generate)
+    b.add_node("guard", guard_node)
     b.add_node(execute)
     b.add_edge(START, "load_schema")
     b.add_edge("load_schema", "generate")
-    b.add_conditional_edges("generate", after_generate, ["execute", END])
+    b.add_conditional_edges("generate", after_generate, ["guard", "execute", END])
+    b.add_conditional_edges("guard", after_guard, ["execute", END])
     b.add_edge("execute", END)
     return b.compile()
 

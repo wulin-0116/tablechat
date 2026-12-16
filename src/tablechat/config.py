@@ -57,6 +57,9 @@ class Flags:
 
     col_desc: bool = True  # 表结构附带 BIRD 列说明（database_description/*.csv）
     samples: int = 3  # 每张表附带几行样例数据，0 表示不给
+    guard: bool = True  # D5：执行前过 sqlglot 护栏
+    add_limit: bool = False  # D5：给没有 LIMIT 的查询自动补 LIMIT。
+    # 产品模式开、评测模式关 —— 补 LIMIT 会截断结果集，直接影响 EX。
 
     @classmethod
     def parse(cls, text: str | None) -> "Flags":

@@ -27,10 +27,42 @@ def tiny_db(tmp_path):
     return p
 
 
-def test_readonly_rejects_writes(tiny_db):
-    r = db.run_sql(tiny_db, "DELETE FROM Member")
-    assert not r.ok and "readonly" in r.error.lower()
+@pytest.mark.parametrize("sql", [
+    "DELETE FROM Member",
+    "UPDATE Member SET city='x'",
+    "INSERT INTO Member VALUES ('x','y')",
+    "DROP TABLE Member",
+])
+def test_readonly_rejects_writes(tiny_db, sql):
+    r = db.run_sql(tiny_db, sql)
+    # D5 起先被授权器拒绝（not authorized），没有授权器时则是 mode=ro 的 readonly database
+    assert not r.ok and ("not authorized" in r.error.lower() or "readonly" in r.error.lower())
     assert db.run_sql(tiny_db, "SELECT COUNT(*) FROM Member").rows == [(3,)]  # 数据没被删
+
+
+@pytest.mark.parametrize("sql, why", [
+    ("PRAGMA table_info(Member)", "PRAGMA 不在白名单"),
+    ("SELECT * FROM pragma_table_info('Member')", "pragma 表值函数也走 PRAGMA 操作码"),
+    ("ATTACH DATABASE ':memory:' AS q", "ATTACH 能挂载别的库"),
+    ("SELECT load_extension('evil.so')", "加载扩展等于执行任意代码"),
+])
+def test_authorizer_denies_non_read_operations(tiny_db, sql, why):
+    """第二道防线：即使护栏被绕过，SQLite 内核层面也会拒绝。"""
+    r = db.run_sql(tiny_db, sql)
+    assert not r.ok and "not authorized" in r.error.lower(), why
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT COUNT(*) FROM Member",
+    "WITH a AS (SELECT city FROM Member) SELECT COUNT(*) FROM a",
+    "SELECT city, COUNT(*) FROM Member GROUP BY city HAVING COUNT(*) > 0 ORDER BY 1 LIMIT 2",
+    "SELECT MAX(LENGTH(city)) FROM Member",
+    "SELECT name FROM sqlite_master",
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3) SELECT COUNT(*) FROM n",
+])
+def test_authorizer_allows_normal_reads(tiny_db, sql):
+    """授权器不能误伤正常查询：子查询、CTE、递归 CTE、聚合、函数、读 sqlite_master。"""
+    assert db.run_sql(tiny_db, sql).ok
 
 
 def test_connect_missing_file_does_not_create(tmp_path):

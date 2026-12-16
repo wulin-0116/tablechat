@@ -113,3 +113,37 @@ def test_a0_flags_change_schema_text(small_db, monkeypatch):
 
 def test_agents_registry():
     assert set(AGENTS) == {"r0", "r0p", "a0"}
+
+
+# ─────────────────────────── D5：guard 节点 ───────────────────────────
+def test_guard_blocks_before_execute(small_db, monkeypatch):
+    """护栏拦下时不执行 SQL，error 和 blocked_rule 都要落到 State 上。"""
+    _use(monkeypatch, "```sql\nDROP TABLE t\n```")
+    r = run_a0("删表", "", small_db)
+    assert r.error is None  # 被护栏拦住是正常结果，不是 Agent 故障
+    assert r.pred_sql == "DROP TABLE t"  # 预测 SQL 仍然记录下来，评测要看它
+    assert r.answer is None  # 没执行，所以没有结果
+    assert r.extra["blocked_rule"] == "write_or_ddl"
+    assert "护栏拒绝执行" in r.extra["sql_error"]
+
+
+def test_guard_off_lets_sql_reach_db_layer(small_db, monkeypatch):
+    """关掉护栏时，第二道防线（只读连接 + 授权器）仍然挡得住。"""
+    _use(monkeypatch, "```sql\nDROP TABLE t\n```")
+    r = run_a0("删表", "", small_db, flags=Flags(guard=False))
+    assert r.extra["blocked_rule"] is None  # 没过护栏
+    assert "not authorized" in r.extra["sql_error"].lower()  # 被数据库层拒绝
+
+
+def test_guard_passes_normal_sql(small_db, monkeypatch):
+    _use(monkeypatch, "```sql\nSELECT COUNT(*) FROM t\n```")
+    r = run_a0("几行？", "", small_db)
+    assert r.extra["blocked_rule"] is None and r.answer.splitlines()[-1] == "2"
+
+
+def test_eval_mode_does_not_add_limit(small_db, monkeypatch):
+    """默认（评测模式）不补 LIMIT；产品模式才补。"""
+    _use(monkeypatch, "```sql\nSELECT x FROM t\n```")
+    assert run_a0("q", "", small_db).pred_sql == "SELECT x FROM t"
+    r = run_a0("q", "", small_db, flags=Flags(add_limit=True))
+    assert r.pred_sql == "SELECT x FROM t LIMIT 1000"
