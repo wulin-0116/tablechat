@@ -8,6 +8,10 @@
 - 提示词加入 evidence（BIRD 的外部知识提示），并要求说明假设（E001 的提示词方案，保留作为基线）。
 
 D4 会在这个文件旁边新建 workflow.py（A0 固定工作流），两者在 BIRD 上对比。
+
+D4 补充 R0+：流程完全不变，只在 generate_query 的提示词后追加 OUTPUT_RULES（和 A0 同样的输出约束），
+由 config["configurable"]["output_rules"]=True 打开。用来把 R0 与 A0 的差距拆成
+“提示词/输出约束”（R0 → R0+）和“流程本身”（R0+ → A0）两部分。
 """
 
 from __future__ import annotations
@@ -64,8 +68,13 @@ def list_tables(state: MessagesState, config: RunnableConfig):
                          AIMessage(f"Available tables: {tool_msg.content}")]}
 
 
-def call_get_schema(state: MessagesState):
-    llm = get_llm("main").bind_tools([sql_db_schema], tool_choice="any")
+def _kind(config: RunnableConfig) -> str:
+    """用主模型还是快模型：评测时通过 config["configurable"]["llm_kind"] 切换，默认主模型。"""
+    return (config.get("configurable") or {}).get("llm_kind", "main")
+
+
+def call_get_schema(state: MessagesState, config: RunnableConfig):
+    llm = get_llm(_kind(config)).bind_tools([sql_db_schema], tool_choice="any")
     return {"messages": [llm.invoke(state["messages"])]}
 
 
@@ -81,9 +90,29 @@ similar columns you chose, defaults such as ordering or limits). If none, write 
 Answer in the same language as the user's question."""
 
 
-def generate_query(state: MessagesState):
-    llm = get_llm("main").bind_tools([sql_db_query])
-    return {"messages": [llm.invoke([{"role": "system", "content": GENERATE_PROMPT}] + state["messages"])]}
+# R0+ 追加的输出约束：前两条与 A0 的 SYSTEM_PROMPT 对应，后三条针对 E004 里 R0 的错误形状
+# （把 SQL 当中间步骤、在文字里算最终数字、把上一步查到的 id 写死进最后一条 SQL）。
+OUTPUT_RULES = """
+
+Output rules — the LAST query you execute is returned to the user as the answer table:
+- Select only the columns the question asks for, in the order they are mentioned. Do not add extra
+  columns such as ids, names, counts or intermediate values unless they are asked for.
+- If a hint / external knowledge is given, follow its definitions and formulas exactly.
+- The last query must by itself compute the final answer (percentages, differences, comparisons,
+  "which one" decisions). Do not finish the calculation in your text.
+- Exploratory queries are fine, but do not hard-code ids or values you looked up earlier into the last
+  query; express them with joins, subqueries or filters instead.
+- After exploring, always run the final answer query before writing your final answer."""
+
+
+def _prompt(config: RunnableConfig) -> str:
+    rules = (config.get("configurable") or {}).get("output_rules", False)
+    return GENERATE_PROMPT + (OUTPUT_RULES if rules else "")
+
+
+def generate_query(state: MessagesState, config: RunnableConfig):
+    llm = get_llm(_kind(config)).bind_tools([sql_db_query])
+    return {"messages": [llm.invoke([{"role": "system", "content": _prompt(config)}] + state["messages"])]}
 
 
 CHECK_PROMPT = """You are a SQLite expert. Double check the query for common mistakes:
@@ -93,9 +122,9 @@ function arguments, casting, join columns.
 If there are mistakes, rewrite the query; otherwise reproduce it exactly. Then call the tool."""
 
 
-def check_query(state: MessagesState):
+def check_query(state: MessagesState, config: RunnableConfig):
     last = state["messages"][-1]
-    llm = get_llm("main").bind_tools([sql_db_query], tool_choice="any")
+    llm = get_llm(_kind(config)).bind_tools([sql_db_query], tool_choice="any")
     resp = llm.invoke([{"role": "system", "content": CHECK_PROMPT},
                        {"role": "user", "content": last.tool_calls[0]["args"]["query"]}])
     resp.id = last.id  # 同 id → 替换 generate_query 那条消息（D1 教程 3.3 节）

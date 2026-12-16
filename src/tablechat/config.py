@@ -1,12 +1,12 @@
 """全局配置：路径、模型、超时。所有模块都从这里读取，不再各自读 .env。
 
-D2 只放最基本的配置；D4 起会在这里增加“功能开关”（REPAIR / LINKING / ...）。
+D4 起增加 Flags（功能开关）：每个模块一个开关，消融实验就是“同一批题，换一组开关再跑一遍”。
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -44,3 +44,44 @@ def get_settings() -> Settings:
         )
     except KeyError as e:
         raise RuntimeError(f".env 缺少 {e.args[0]}，参考 .env.example") from None
+
+
+# ─────────────────────────── 功能开关 ───────────────────────────
+@dataclass(frozen=True)
+class Flags:
+    """A0 工作流的功能开关。D4 只有“表结构里放什么”两项；D5 起每加一个模块就加一个开关：
+    guard（护栏）、repair（修正）、linking（表结构检索）、values（取值匹配）、glossary（术语检索）……
+
+    命令行写法：--flags col_desc=0,samples=0
+    """
+
+    col_desc: bool = True  # 表结构附带 BIRD 列说明（database_description/*.csv）
+    samples: int = 3  # 每张表附带几行样例数据，0 表示不给
+
+    @classmethod
+    def parse(cls, text: str | None) -> "Flags":
+        if not text:
+            return cls()
+        known = {f.name: f.type for f in fields(cls)}
+        kw = {}
+        for item in text.split(","):
+            if not item.strip():
+                continue
+            key, _, val = item.partition("=")
+            key, val = key.strip(), val.strip()
+            if key not in known:
+                raise ValueError(f"未知开关 {key!r}，可用：{sorted(known)}")
+            if known[key] in ("bool", bool):
+                kw[key] = val.lower() in ("1", "true", "yes", "on")
+            else:
+                kw[key] = int(val)
+        return cls(**kw)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    def short(self) -> str:
+        """和默认值不同的开关，用于打印；全是默认值时返回 "default"。"""
+        d = Flags().to_dict()
+        diff = [f"{k}={v}" for k, v in self.to_dict().items() if d[k] != v]
+        return ",".join(diff) or "default"
