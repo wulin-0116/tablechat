@@ -201,6 +201,17 @@ def test_infer_threshold_boundary():
     assert r.kind == "text" and r.values[-2:] == ["待定", "未知"]
 
 
+def test_infer_failures_with_digits_keep_text():
+    """解析失败的值含数字（像编码、写错的日期）就不置空，整列保持文本，一个值都不丢。
+    真实案例：UCI Online Retail 的发票号 536365 / C536379（C 开头 = 取消单），商品码 85123 / 85123A。"""
+    r = infer_column(["536365"] * 98 + ["C536379"] * 2)
+    assert r.kind == "text" and r.values[-1] == "C536379"
+    r = infer_column(["85123"] * 97 + ["85123A", "POST", "M"])
+    assert r.kind == "text" and "85123A" in r.values
+    r = infer_column(["2024-01-05"] * 20 + ["2024-13-01"])
+    assert r.kind == "text" and r.values[-1] == "2024-13-01"
+
+
 def test_infer_text_is_stripped_only():
     r = infer_column([" 北京市 ", "上海市", "TRUE"])
     assert r.kind == "text" and r.values == ["北京市", "上海市", "TRUE"]

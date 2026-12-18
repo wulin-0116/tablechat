@@ -12,6 +12,9 @@
 
 “达到 95% 但个别值解析失败”的，失败的值置为 None，并计数、给出例子，由调用方写进 warnings。
 不到 95% 就整列保持文本，一个值都不丢。
+例外：解析失败的值里只要有一个**含数字**（C536379、85123A、2024-13-01），就整列保持文本。
+这类值多半是有意义的编码或写错的数据，不是“待定”“未知”这种占位词，置空会丢信息
+（比如发票号里 C 开头表示取消单，置空后就再也查不出取消单了）。
 
 刻意不支持（写进已知限制，宁可保留文本也不猜）：
 - 01/02/2024 这类月日顺序不明的日期
@@ -180,10 +183,20 @@ def _failed(values: list, parsed: list) -> tuple[int, list[str]]:
     return len(bad), bad[:3]
 
 
+_HAS_DIGIT = re.compile(r"[0-9]")
+
+
+def _failures_are_droppable(values: list, parsed: list) -> bool:
+    """解析失败的值能不能安全地置空：只有全是不含数字的占位词（待定、未知、TBD）才可以。"""
+    return not any(v is not None and p is None and _HAS_DIGIT.search(v) for v, p in zip(values, parsed))
+
+
 def _try_dates(values, present, threshold) -> ColumnResult | None:
     parsed = [parse_date(v) if v is not None else None for v in values]
     ok = [p for p in parsed if p is not None]
     if len(ok) < threshold * len(present):
+        return None
+    if not _failures_are_droppable(values, parsed):
         return None
     with_time = any(p.has_time and p.value.time() != dt.time(0) for p in ok)
     if with_time:
@@ -206,6 +219,8 @@ def _try_numbers(values, present, threshold) -> ColumnResult | None:
     parsed = [parse_number(v) if v is not None else None for v in values]
     ok = [p for p in parsed if p is not None]
     if len(ok) < threshold * len(present):
+        return None
+    if not _failures_are_droppable(values, parsed):
         return None
 
     n_pct = sum(p.percent for p in ok)
